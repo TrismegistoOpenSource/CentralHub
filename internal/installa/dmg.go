@@ -84,7 +84,7 @@ func estraiDmg(percorso, dest, nome string) error {
 	var app, pkg []string
 	for _, p := range punti {
 		m, _ := filepath.Glob(filepath.Join(p, "*.app"))
-		app = append(app, m...)
+		app = append(app, soloCartelle(m)...)
 		k, _ := filepath.Glob(filepath.Join(p, "*.pkg"))
 		pkg = append(pkg, k...)
 	}
@@ -115,4 +115,15 @@ func estraiDmg(percorso, dest, nome string) error {
 		return fmt.Errorf("app non copiata dall'immagine disco: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// soloCartelle tiene le vere cartelle: un collegamento chiamato «*.app» in un'immagine disco finirebbe copiato com'è in /Applications (R6).
+func soloCartelle(percorsi []string) []string {
+	var out []string
+	for _, p := range percorsi {
+		if fi, err := os.Lstat(p); err == nil && fi.IsDir() {
+			out = append(out, p)
+		}
+	}
+	return out
 }

@@ -1,4 +1,4 @@
-# CentralHub 0.2.4
+# CentralHub 0.3.0
 
 Tiene in ordine i programmi che arrivano da repository GitHub: **archivia**
 le loro release e li **installa e aggiorna** sul computer. Scritto in Go +
@@ -74,6 +74,15 @@ archivi dei sorgenti.
   30 secondi) e si ferma solo dopo otto tentativi senza un byte in più.
   **Interrompi** quindi è anche una pausa: «Archivia» di nuovo e riparte.
 - **Una release già archiviata si salta.**
+- **Quali pacchetti archiviare** (dalla 0.3.0): da «Modifica» → «Pacchetti da archiviare» si spuntano i file voluti
+  (anche gli archivi dei sorgenti). La scelta si ricorda per «forma» (il nome senza il numero di versione), quindi vale
+  anche per le release future. Nessuna scelta = tutti i file.
+- **Pulizia dell'archivio** (dalla 0.3.0, spenta di serie): «Versioni da tenere in archivio» = un numero scritto
+  dall'utente. Le sottocartelle più vecchie vanno nel **Cestino**, mai cancellate; si tengono sempre la versione
+  installata e quella appena archiviata, e si toccano solo le cartelle create da CentralHub (hanno un file
+  `.centralhub-archivio`). Prima di salvare un limite nuovo CentralHub dice quali versioni finirebbero nel Cestino.
+- **Lingue** (dalla 0.3.0): pulsanti IT / EN / ES in alto. I messaggi di errore e il registro, che nascono nel
+  programma, restano in italiano.
 - Non installa niente.
 
 ### Update

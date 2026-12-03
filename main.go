@@ -26,7 +26,7 @@ import (
 )
 
 // Versione dell'app: la stessa di wails.json.
-const Versione = "0.2.4"
+const Versione = "0.3.0"
 
 //go:embed all:frontend/ui
 var assets embed.FS

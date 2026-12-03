@@ -88,7 +88,11 @@ func soloAllOrigine(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("troppi redirect")
 	}
-	if req.URL.Host != via[0].URL.Host {
+	// da https a http mai (il corpo passerebbe in chiaro); altro host o altro schema: il token resta a casa (R1)
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New("il server ha rimandato da https a http: non lo seguo")
+	}
+	if req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
 		req.Header.Del("Authorization")
 	}
 	return nil

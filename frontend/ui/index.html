@@ -33,6 +33,11 @@
       <button class="brand-version" id="versione" type="button" title="Informazioni e licenze"></button>
     </div>
     <div class="titlebar-actions" style="--wails-draggable:no-drag">
+      <div class="segmenti lingue" id="lingue" title="Lingua">
+        <button type="button" data-lingua="it">IT</button>
+        <button type="button" data-lingua="en">EN</button>
+        <button type="button" data-lingua="es">ES</button>
+      </div>
       <button class="btn ghost" id="btn-importa" title="Aggiunge alla lista i repository di un file JSON (con le loro chiavi, se il file le contiene)">
         <svg viewBox="0 0 24 24"><path d="M12 3v10m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
         Importa
@@ -87,7 +92,7 @@
       <div class="empty" id="vuoto" hidden>
         <svg viewBox="0 0 24 24"><path d="M5 5h14v4H5zM5 10h14v4H5zM5 15h14v4H5z"/></svg>
         <p>Nessun repository.</p>
-        <p class="hint">Premi <strong>Aggiungi repository</strong> e indica un repository di GitHub.</p>
+        <p class="hint" id="vuoto-hint"></p>
       </div>
     </main>
 
@@ -146,6 +151,19 @@
           <button class="btn" id="repo-scegli">Scegli…</button>
         </div>
       </div>
+      <div class="field" id="repo-campo-pacchetti">
+        <span class="field-label">Pacchetti da archiviare <em>(vale anche per le release future)</em></span>
+        <div class="riga-cartella">
+          <input type="text" id="repo-pacchetti" readonly />
+          <button class="btn" id="repo-pacchetti-scegli" type="button">Scegli…</button>
+        </div>
+        <span class="nota" id="repo-pacchetti-nota" hidden></span>
+      </div>
+      <label class="field" id="repo-campo-tieni">
+        <span>Versioni da tenere in archivio <em>(vuoto = tienile tutte; le più vecchie vanno nel Cestino, mai cancellate)</em></span>
+        <input type="number" id="repo-tieni" min="1" max="1000" step="1" inputmode="numeric" autocomplete="off" />
+        <span class="nota" id="repo-tieni-nota"></span>
+      </label>
       <label class="switch-row">
         <span>Update: tieni aggiornato questo programma</span>
         <input type="checkbox" id="repo-aggiorna" /><i></i>
@@ -165,6 +183,21 @@
       <div class="modal-actions">
         <button class="btn ghost" id="repo-annulla">Annulla</button>
         <button class="btn primary" id="repo-salva">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- quali pacchetti archiviare di un repository -->
+  <div class="modal-overlay" id="dlg-pacchetti" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="pac-titolo">Pacchetti da archiviare</h2>
+      <p class="nota">Spunta i file che vuoi nell'archivio. La scelta vale anche per le release future: il numero di versione nel nome non conta.</p>
+      <div class="pac-elenco" id="pac-elenco"></div>
+      <div class="banner error" id="pac-errore" hidden></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="pac-tutti" type="button">Tutti</button>
+        <button class="btn ghost" id="pac-annulla" type="button">Annulla</button>
+        <button class="btn primary" id="pac-ok" type="button">Fatto</button>
       </div>
     </div>
   </div>
@@ -271,6 +304,7 @@
     </div>
   </div>
 
+  <script src="lingua.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

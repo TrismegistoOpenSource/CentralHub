@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -282,6 +283,9 @@ type Vista struct {
 	CartellaArchivio string `json:"cartellaArchivio"`
 	Aggiorna         bool   `json:"aggiorna"`
 	Ambito           string `json:"ambito"`
+	// PacchettiArchivio: forme dei pacchetti da archiviare (vuoto = tutti); TieniVersioni: versioni da tenere in archivio (0 = tutte).
+	PacchettiArchivio []string `json:"pacchettiArchivio"`
+	TieniVersioni     int      `json:"tieniVersioni"`
 
 	UltimaRelease string `json:"ultimaRelease"` // "" = non ancora controllata
 	NomeRelease   string `json:"nomeRelease"`
@@ -334,17 +338,46 @@ func stessaVersione(tag, versione string) bool {
 	return versione != "" && strings.TrimPrefix(strings.ToLower(tag), "v") == strings.TrimPrefix(strings.ToLower(versione), "v")
 }
 
-// vista va chiamata con il lucchetto preso.
+// inLetturaDisco è chiamata mentre vista legge il disco, senza il lucchetto: le prove ci controllano che sia libero.
+var inLetturaDisco func()
+
+// tagliaNote accorcia il testo a max byte senza spezzare un carattere (R7).
+func tagliaNote(testo string, max int) string {
+	if len(testo) <= max {
+		return testo
+	}
+	for max > 0 && !utf8.RuneStart(testo[max]) {
+		max--
+	}
+	return testo[:max]
+}
+
+// vista va chiamata con il lucchetto preso. Lo lascia per il tempo in cui legge il disco (una cartella d'archivio su un NAS spento
+// o su un disco in stand-by può tardare a rispondere: col lucchetto preso si bloccherebbe tutta l'interfaccia, Annulla compreso, M6)
+// e lo riprende prima di tornare.
 func (a *App) vista(v voce) Vista {
 	reg, _ := a.cartellaRegistro()
-	o := Vista{ID: v.ID, Nome: v.Nome, Repo: v.Repo, Asset: v.Asset, Privato: v.Privato, PretendiFirma: v.PretendiFirma, FirmaRichiesta: v.PretendiFirma || proprietarioFirmato(v.Repo), ConChiave: v.token != "", MancaChiave: v.senzaChiave(),
-		Tag: v.Tag, CartellaArchivio: v.CartellaArchivio, Aggiorna: v.Aggiorna, Ambito: v.Ambito, Errore: a.errori[v.ID]}
+	cartelle, tagUltima := a.cartelle, ""
+	if r := a.ultime[v.ID]; r != nil {
+		tagUltima = r.Tag
+	}
+	a.mu.Unlock()
+	if inLetturaDisco != nil {
+		inLetturaDisco()
+	}
+	var archiviata string
+	archivioAggiornato := false
 	if v.CartellaArchivio != "" {
 		if s := scarica.Scaricate(v.CartellaArchivio); len(s) > 0 {
-			o.Archiviata = s[0]
+			archiviata = s[0]
 		}
+		archivioAggiornato = tagUltima != "" && scarica.Presente(v.CartellaArchivio, tagUltima)
 	}
-	o.Installato = installa.LeggiStato(reg, v.Nome, runtime.GOOS, a.cartelle)
+	installato := installa.LeggiStato(reg, v.Nome, runtime.GOOS, cartelle)
+	a.mu.Lock()
+	o := Vista{ID: v.ID, Nome: v.Nome, Repo: v.Repo, Asset: v.Asset, Privato: v.Privato, PretendiFirma: v.PretendiFirma, FirmaRichiesta: v.PretendiFirma || proprietarioFirmato(v.Repo), ConChiave: v.token != "", MancaChiave: v.senzaChiave(),
+		Tag: v.Tag, CartellaArchivio: v.CartellaArchivio, Aggiorna: v.Aggiorna, Ambito: v.Ambito, Errore: a.errori[v.ID], Archiviata: archiviata, Installato: installato,
+		PacchettiArchivio: append([]string{}, v.PacchettiArchivio...), TieniVersioni: v.TieniVersioni}
 	if i, ok := a.integri[v.ID]; ok && o.Installato.Presente {
 		o.Integrita = "ok"
 		if !i.Integro() {
@@ -369,7 +402,7 @@ func (a *App) vista(v voce) Vista {
 		}
 		if v.CartellaArchivio != "" {
 			o.ArchivioAggiornato = "no"
-			if scarica.Presente(v.CartellaArchivio, r.Tag) {
+			if r.Tag == tagUltima && archivioAggiornato {
 				o.ArchivioAggiornato = "si"
 			}
 		}
@@ -482,6 +515,12 @@ func (a *App) SalvaRepo(r config.Repo) (Vista, error) {
 	for i := range nuovo.Repo {
 		if nuovo.Repo[i].ID == r.ID && r.ID != "" {
 			vecchio := nuovo.Repo[i]
+			// il programma installato si ritrova dal nome: cambiarlo lo farebbe sparire e lascerebbe file e voci orfani (M2)
+			if installa.NomeProgramma(vecchio.Nome) != installa.NomeProgramma(r.Nome) {
+				if reg, err := a.cartellaRegistro(); err == nil && installa.LeggiStato(reg, vecchio.Nome, runtime.GOOS, a.cartelle).Presente {
+					return Vista{}, fmt.Errorf("%s è installato: il nome non si può cambiare. Prima disinstallalo, poi cambia il nome", vecchio.Nome)
+				}
+			}
 			// senza una chiave nuova resta quella salvata, ma solo per lo
 			// stesso repository
 			if r.Privato && r.Token == "" && strings.EqualFold(vecchio.Repo, r.Repo) {
@@ -878,9 +917,7 @@ func (a *App) controllaConTasto(ctx context.Context, v voce, daTasto bool) (*git
 			a.errori[v.ID] = err.Error()
 		}
 	} else {
-		if len(r.Note) > maxNote {
-			r.Note = r.Note[:maxNote]
-		}
+		r.Note = tagliaNote(r.Note, maxNote)
 		prima := a.ultime[v.ID]
 		a.ultime[v.ID] = r
 		a.visteIl[v.ID] = time.Now()
@@ -1134,7 +1171,7 @@ func (a *App) archivia(ctx context.Context, v voce) {
 		r = r.ConSomme(somme)
 	}
 	a.fase(v.ID, "download")
-	ris, err := scarica.Scarica(ctx, a.nuovoCli(v.token), v.Repo, r, v.CartellaArchivio, a.avanzamento(v.ID))
+	ris, err := scarica.ScaricaScelti(ctx, a.nuovoCli(v.token), v.Repo, r, v.CartellaArchivio, a.avanzamento(v.ID), v.PacchettiArchivio)
 	if err != nil {
 		if n := scarica.TenutiDaParte(v.CartellaArchivio, r.Tag); n > 0 && ctx.Err() == nil {
 			err = fmt.Errorf("%w. I %d file già scaricati sono tenuti da parte: riprovando si riparte da lì", err, n)
@@ -1164,8 +1201,100 @@ func (a *App) archivia(ctx context.Context, v voce) {
 			a.log(v.Nome + ": non verificabili (la release non pubblica la loro somma): " + strings.Join(ris.NonVerificati, ", "))
 		}
 	}
+	messaggio += a.potaArchivio(ctx, v, r.Tag)
 	a.log(v.Nome + ": " + messaggio + " in " + ris.Cartella)
 	a.annota(v.ID, modoArchivio, true, r.Tag, messaggio)
+}
+
+// cestinaPercorso manda un file o una cartella nel Cestino del sistema (nelle prove, dove dice a.cestina).
+func (a *App) cestinaPercorso(percorso string) error {
+	c := a.cestina
+	if c == nil {
+		c = installa.Cestina
+	}
+	return c(runtime.GOOS, percorso)
+}
+
+// protetteDallaPotatura sono le release che la potatura non tocca mai: quella appena archiviata e quella installata.
+func (a *App) protetteDallaPotatura(v voce, appena string) []string {
+	reg, _ := a.cartellaRegistro()
+	a.mu.Lock()
+	cartelle := a.cartelle
+	a.mu.Unlock()
+	protette := []string{appena}
+	if s := installa.LeggiStato(reg, v.Nome, runtime.GOOS, cartelle); s.Nostro && s.Tag != "" {
+		protette = append(protette, s.Tag)
+	}
+	return protette
+}
+
+// potaArchivio toglie dall'archivio, mandandole nel Cestino, le versioni oltre il numero scelto dall'utente (se l'ha scelto). Dà il
+// testo da aggiungere al messaggio dell'archiviazione: quante e quali ne ha tolte. Un errore non fa fallire l'archiviazione: lo si dice.
+func (a *App) potaArchivio(ctx context.Context, v voce, appena string) string {
+	if v.TieniVersioni < 1 || ctx.Err() != nil {
+		return ""
+	}
+	tolte, err := scarica.Pota(v.CartellaArchivio, v.TieniVersioni, a.cestinaPercorso, a.protetteDallaPotatura(v, appena)...)
+	var t string
+	if len(tolte) > 0 {
+		t = fmt.Sprintf("; messe nel Cestino %d versioni vecchie (%s)", len(tolte), strings.Join(tolte, ", "))
+		a.log(v.Nome + ": archivio, " + t[2:])
+	}
+	if err != nil {
+		t += "; la pulizia dell'archivio si è fermata: " + err.Error()
+		a.log(v.Nome + ": pulizia dell'archivio fermata: " + err.Error())
+	}
+	return t
+}
+
+// ElencoPacchetti è ciò che serve alla finestra «Pacchetti da archiviare».
+type ElencoPacchetti struct {
+	Release   string              `json:"release"`
+	Pacchetti []scarica.Pacchetto `json:"pacchetti"`
+	// Scelti sono le forme scelte; vuoto = tutti.
+	Scelti []string `json:"scelti"`
+}
+
+// PacchettiDaArchiviare elenca i file dell'ultima release (pacchetti e sorgenti) e quelli oggi scelti per l'archivio.
+func (a *App) PacchettiDaArchiviare(id string) (ElencoPacchetti, error) {
+	a.mu.Lock()
+	v, ok := a.voce(id)
+	a.mu.Unlock()
+	if !ok {
+		return ElencoPacchetti{}, errors.New("repository non trovato")
+	}
+	padre := a.ctx
+	if padre == nil {
+		padre = context.Background()
+	}
+	ctx, annulla := context.WithTimeout(padre, time.Minute)
+	defer annulla()
+	r, err := a.ultima(ctx, v)
+	if err != nil {
+		return ElencoPacchetti{}, err
+	}
+	return ElencoPacchetti{Release: r.Tag, Pacchetti: scarica.ElencoPacchetti(a.nuovoCli(v.token), v.Repo, r), Scelti: append([]string{}, v.PacchettiArchivio...)}, nil
+}
+
+// AnteprimaPotatura dice quali versioni dell'archivio finirebbero nel Cestino tenendone tieni. Non tocca niente.
+func (a *App) AnteprimaPotatura(id string, tieni int) ([]string, error) {
+	if tieni < 1 || tieni > config.MaxTieniVersioni {
+		return nil, fmt.Errorf("le versioni da tenere vanno da 1 a %d", config.MaxTieniVersioni)
+	}
+	a.mu.Lock()
+	v, ok := a.voce(id)
+	a.mu.Unlock()
+	if !ok {
+		return nil, errors.New("repository non trovato")
+	}
+	if v.CartellaArchivio == "" {
+		return []string{}, nil
+	}
+	da := scarica.DaPotare(v.CartellaArchivio, tieni, a.protetteDallaPotatura(v, "")...)
+	if da == nil {
+		da = []string{}
+	}
+	return da, nil
 }
 
 // ---------------------------------------------------------------- update
@@ -1529,8 +1658,8 @@ func (a *App) aggiorna(ctx context.Context, v voce, o Opzioni) {
 // d'archivio del repository: niente rete, e l'archivio non si tocca (il
 // pacchetto si copia nella cartella di lavoro). La somma si controlla se si
 // conosce: nel SHA256SUMS.txt archiviato accanto ai pacchetti, o nel digest
-// della release se è quella che GitHub ha ancora; altrimenti si installa lo
-// stesso, perché l'archivio è dell'utente, e si scrive nel registro.
+// della release se è quella che GitHub ha ancora; senza nessuna somma non si
+// installa, come per i pacchetti scaricati dal sito.
 func (a *App) aggiornaDaArchivio(ctx context.Context, v voce, o Opzioni) {
 	if v.CartellaArchivio == "" {
 		a.fallito(ctx, v, modoUpdate, o.Tag, errors.New("non è stata scelta la cartella d'archivio di questo repository"))
@@ -1594,9 +1723,13 @@ func (a *App) aggiornaDaArchivio(ctx context.Context, v voce, o Opzioni) {
 				}
 			}
 		}
+		// come dal sito: senza una somma di controllo nota non si installa (revisione 10/11/2026, M1)
+		if atteso == "" {
+			return "", fmt.Errorf("%s: %w", pi.p.Nome, scarica.ErrSenzaSomma)
+		}
 		file, verificato, err := scarica.DallArchivio(ctx, filepath.Join(v.CartellaArchivio, cartellaRel, pi.p.Nome), lavoro, atteso, a.avanzamento(v.ID))
 		if err == nil && !verificato {
-			a.log(v.Nome + ": " + pi.p.Nome + " dall'archivio non si è potuto verificare (nessuna somma di controllo nota)")
+			return "", fmt.Errorf("%s dall'archivio non si è potuto verificare", pi.p.Nome)
 		}
 		return file, err
 	})

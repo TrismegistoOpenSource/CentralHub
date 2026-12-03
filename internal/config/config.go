@@ -56,7 +56,15 @@ type Locale struct {
 	// Ambito dice dove installarlo: AmbitoUtente, AmbitoSistema, oppure
 	// vuoto finché l'utente non ha scelto.
 	Ambito string `json:"ambito,omitempty"`
+	// PacchettiArchivio sono le «forme» dei pacchetti da archiviare (nome senza il numero di versione, vedi scarica.FormaPacchetto).
+	// Vuoto = si archivia tutto. Vale anche per le release future.
+	PacchettiArchivio []string `json:"pacchettiArchivio,omitempty"`
+	// TieniVersioni: quante versioni tenere in archivio; le più vecchie vanno nel Cestino. 0 = spento (si tiene tutto).
+	TieniVersioni int `json:"tieniVersioni,omitempty"`
 }
+
+// MaxTieniVersioni è il numero più alto che si può scrivere nel campo «versioni da tenere».
+const MaxTieniVersioni = 1000
 
 // Repo è un repository della lista.
 type Repo struct {
@@ -365,6 +373,23 @@ func (l *Locale) Normalizza() error {
 	default:
 		return fmt.Errorf("ambito di installazione non valido: %q", l.Ambito)
 	}
+	if l.TieniVersioni < 0 || l.TieniVersioni > MaxTieniVersioni {
+		return fmt.Errorf("le versioni da tenere vanno da 1 a %d (0 = tenere tutto)", MaxTieniVersioni)
+	}
+	var forme []string
+	visti := map[string]bool{}
+	for _, f := range l.PacchettiArchivio {
+		f = strings.TrimSpace(f)
+		if f == "" || len(f) > 255 || strings.ContainsAny(f, "/\\\x00") || visti[f] {
+			continue
+		}
+		visti[f] = true
+		forme = append(forme, f)
+	}
+	if len(forme) > 200 {
+		return errors.New("troppi pacchetti scelti")
+	}
+	l.PacchettiArchivio = forme
 	return nil
 }
 

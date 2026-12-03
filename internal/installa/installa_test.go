@@ -261,8 +261,7 @@ func TestLinuxSistemaPassaDalloScript(t *testing.T) {
 		t.Fatalf("esito %+v, script %d", e, len(p.script))
 	}
 	for _, atteso := range []string{"set -e", "mkdir -p '" + filepath.Join(p.c.Sistema, "Prova") + "'", "install -m 0755 ", "'" + bersaglio + "'",
-		"mv -f '" + bersaglio + "' '" + bersaglio + ".precedente'", "/usr/share/applications/centralhub-prova.desktop",
-		"rm -f '" + bersaglio + ".precedente'"} {
+		"mv -f '" + bersaglio + ".nuovo' '" + bersaglio + "'", "/usr/share/applications/centralhub-prova.desktop"} {
 		if !strings.Contains(p.script[0], atteso) {
 			t.Errorf("nello script manca %q:\n%s", atteso, p.script[0])
 		}

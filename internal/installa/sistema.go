@@ -51,8 +51,9 @@ func inEsecuzione(percorso, goos string) bool {
 	}
 	ctx, annulla := context.WithTimeout(context.Background(), 5*time.Second)
 	defer annulla()
-	// pgrep legge il modello come espressione regolare
-	return exec.CommandContext(ctx, pgrep, "-f", "--", regexp.QuoteMeta(percorso)).Run() == nil
+	// pgrep legge il modello come espressione regolare. «^»: il percorso deve essere l'inizio della riga di comando, cioè il
+	// programma stesso; un editor o un «tail -f» che lo nomina soltanto non conta (R5).
+	return exec.CommandContext(ctx, pgrep, "-f", "--", "^"+regexp.QuoteMeta(percorso)).Run() == nil
 }
 
 // integra fa ciò che resta per poter lanciare il programma come gli altri:
@@ -131,20 +132,23 @@ func apice(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 
 // ScriptLinuxSistema è lo script che, con i permessi di amministratore,
 // mette l'AppImage in /opt/<Nome>/ con la sua icona e la voce nel menu di
-// tutti gli utenti, e toglie la versione vecchia. I file arrivano già pronti
-// da una cartella dell'utente: lo script li copia e basta.
+// tutti gli utenti. La copia nuova si prepara accanto con un nome temporaneo
+// e prende il posto della vecchia con un solo «mv», alla fine: se qualcosa
+// va storto (disco pieno, permessi) la versione vecchia resta dov'è (M3).
+// I file arrivano già pronti da una cartella dell'utente: lo script li copia e basta.
 func ScriptLinuxSistema(appimage, bersaglio, icona, voce, voceBersaglio string) string {
 	var b strings.Builder
+	nuovo := bersaglio + ".nuovo"
 	b.WriteString("#!/bin/sh\nset -e\n")
+	b.WriteString("trap 'rm -f " + apice(nuovo) + "' EXIT\n")
 	b.WriteString("mkdir -p " + apice(filepath.Dir(bersaglio)) + "\n")
-	b.WriteString("if [ -e " + apice(bersaglio) + " ]; then mv -f " + apice(bersaglio) + " " + apice(bersaglio+suffissoPrecedente) + "; fi\n")
-	b.WriteString("install -m 0755 " + apice(appimage) + " " + apice(bersaglio) + "\n")
+	b.WriteString("install -m 0755 " + apice(appimage) + " " + apice(nuovo) + "\n")
 	if icona != "" {
 		b.WriteString("install -m 0644 " + apice(icona) + " " + apice(strings.TrimSuffix(bersaglio, ".AppImage")+".png") + "\n")
 	}
 	b.WriteString("install -D -m 0644 " + apice(voce) + " " + apice(voceBersaglio) + "\n")
-	// riuscito lo scambio, la versione vecchia si cancella
-	b.WriteString("rm -f " + apice(bersaglio+suffissoPrecedente) + "\n")
+	// l'unico passo che tocca la versione in uso: atomico (stesso disco)
+	b.WriteString("mv -f " + apice(nuovo) + " " + apice(bersaglio) + "\n")
 	return b.String()
 }
 

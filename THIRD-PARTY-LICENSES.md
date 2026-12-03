@@ -24,23 +24,19 @@ controlla che ci siano tutti.
 
 | Componente | Licenza |
 |---|---|
-| labstack/echo, labstack/gommon | MIT |
-| gorilla/websocket | BSD-2-Clause |
 | go-ole/go-ole | MIT |
 | godbus/dbus | BSD-2-Clause |
 | google/uuid | BSD-3-Clause |
-| jchv/go-winloader | ISC |
-| leaanthony/go-ansi-parser, gosod, slicer, u | MIT |
-| mattn/go-colorable, go-isatty | MIT |
+| leaanthony/go-ansi-parser, slicer, u | MIT |
 | pkg/browser, pkg/errors | BSD-2-Clause |
 | rivo/uniseg | MIT |
 | samber/lo | MIT |
 | tkrajina/go-reflector | Apache-2.0 |
-| valyala/bytebufferpool, fasttemplate | MIT |
-| wailsapp/go-webview2, wailsapp/mimetype | MIT |
+| wailsapp/go-webview2 | MIT |
+| gabriel-vasile/mimetype | MIT |
 | bep/debounce | MIT |
 | jackmordaunt/go-toast | MIT |
-| golang.org/x/crypto, x/net, x/sys, x/text | BSD-3-Clause |
+| golang.org/x/net, x/sys, x/text | BSD-3-Clause |
 
 ## Solo nel pacchetto Linux
 

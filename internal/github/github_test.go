@@ -284,3 +284,31 @@ func TestIndirizziLeciti(t *testing.T) {
 		t.Error("con il token l'indirizzo pubblico non si usa e non deve far rifiutare la release")
 	}
 }
+
+// R1 (revisione 10/11/2026): il token non esce con un redirect a un altro schema o host, e da https a http non si va.
+func TestRedirectNonPortaIlTokenFuoriNeVaAHttp(t *testing.T) {
+	richiesta := func(url string) *http.Request {
+		r, _ := http.NewRequest("GET", url, nil)
+		r.Header.Set("Authorization", "Bearer segreto")
+		return r
+	}
+	via := []*http.Request{richiesta("https://api.github.com/x")}
+	r := richiesta("https://api.github.com/y")
+	if err := soloAllOrigine(r, via); err != nil || r.Header.Get("Authorization") == "" {
+		t.Errorf("stesso host e schema: il token resta (err %v)", err)
+	}
+	r = richiesta("https://storage.example.com/y")
+	if err := soloAllOrigine(r, via); err != nil || r.Header.Get("Authorization") != "" {
+		t.Errorf("altro host: il token va tolto (err %v)", err)
+	}
+	r = richiesta("http://api.github.com/y")
+	if err := soloAllOrigine(r, via); err == nil {
+		t.Error("da https a http non si va")
+	}
+	// da http a http dello stesso host (prove locali): resta com'è
+	viaHTTP := []*http.Request{richiesta("http://127.0.0.1:1/x")}
+	r = richiesta("http://127.0.0.1:1/y")
+	if err := soloAllOrigine(r, viaHTTP); err != nil || r.Header.Get("Authorization") == "" {
+		t.Errorf("stesso host in http: %v", err)
+	}
+}

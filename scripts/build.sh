@@ -22,12 +22,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Go installato e della versione di go.mod (1.27): le altre app restano su Go 1.26
+# con GOTOOLCHAIN=go1.26.x nell'ambiente di Go; qui si usa quello installato.
+export GOTOOLCHAIN=local
 export PATH="$HOME/.local/go/bin:${GOPATH:-$HOME/go}/bin:$PATH"
 
-WAILS_VERSION="v2.13.0"
-if ! command -v wails >/dev/null; then
-  echo "Wails CLI non trovato. Installa con:"
-  echo "  go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}"
+WAILS_VERSION="v2.17.1"
+# Wails 2.17.1 sta in una cartella sua: le altre app usano ancora la CLI 2.13.
+export PATH="$HOME/.local/wails-${WAILS_VERSION}/bin:$PATH"
+GO_VOLUTO="go$(sed -n 's/^go //p' go.mod)"
+GO_QUI="$(go env GOVERSION)"
+if [ "$GO_QUI" != "$GO_VOLUTO" ]; then
+  echo "!!! Go installato: $GO_QUI; go.mod vuole $GO_VOLUTO (installarlo in ~/.local/go)"
+  exit 1
+fi
+# niente "| grep -q" con pipefail: grep chiude la pipe e wails esce per SIGPIPE (PROBLEMI-NOTI.md §29)
+if ! command -v wails >/dev/null || [[ "$(wails version 2>/dev/null)" != *"${WAILS_VERSION}"* ]]; then
+  echo "Wails CLI ${WAILS_VERSION} non trovato. Installa con:"
+  echo "  GOBIN=\$HOME/.local/wails-${WAILS_VERSION}/bin go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}"
   exit 1
 fi
 
@@ -99,8 +111,8 @@ build_windows() {
 
 case "$(uname -s)" in
   Darwin)
-    build_mac "darwin/arm64" "CentralHub-AppleSilicon" "com.wails.centralhub.arm64" "11.0"
-    build_mac "darwin/amd64" "CentralHub-Intel"        "com.wails.centralhub.intel" "10.13.0"
+    build_mac "darwin/arm64" "CentralHub-AppleSilicon" "com.wails.centralhub.arm64" "13.0"
+    build_mac "darwin/amd64" "CentralHub-Intel"        "com.wails.centralhub.intel" "13.0"
     ;;
   Linux) build_linux ;;
   MINGW*|MSYS*|CYGWIN*) build_windows ;;

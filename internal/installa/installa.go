@@ -464,6 +464,45 @@ func versioneApp(app string) string {
 	return ""
 }
 
+var (
+	reIdPkg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+)
+
+// percorsoRegistroValido dice se il percorso scritto nel registro è davvero un posto dove CentralHub installa: dentro la cartella
+// dell'ambito scritto nel registro (senza «..», senza sottocartelle) e con il nome atteso. Il registro è un file dell'utente e può
+// essere alterato o corrotto: ciò che dice non va a cancellazioni (anche elevate) senza questo controllo (revisione 10/11/2026, A2).
+func percorsoRegistroValido(r Registro, nome, goos string, c Cartelle) bool {
+	var dir string
+	switch r.Ambito {
+	case Utente:
+		dir = c.Utente
+	case Sistema:
+		dir = c.Sistema
+	}
+	if dir == "" || r.Percorso == "" || !filepath.IsAbs(r.Percorso) {
+		return false
+	}
+	for _, parte := range strings.FieldsFunc(r.Percorso, func(c rune) bool { return c == '/' || c == '\\' }) {
+		if parte == ".." {
+			return false
+		}
+	}
+	p := filepath.Clean(r.Percorso)
+	if filepath.Clean(dir) == p {
+		return false
+	}
+	if goos == "darwin" {
+		// il nome dell'app viene dal pacchetto: basta che sia un'app messa direttamente nella cartella
+		return filepath.Dir(p) == filepath.Clean(dir) && strings.HasSuffix(p, ".app")
+	}
+	for _, atteso := range posti(dir, nome, goos, r.Ambito) {
+		if p == filepath.Clean(atteso) {
+			return true
+		}
+	}
+	return false
+}
+
 // LeggiStato guarda cosa c'è sul computer: prima ciò che CentralHub ha
 // installato, poi un programma con quel nome nelle due cartelle (è così che
 // rileva i programmi già installati a mano).
@@ -485,18 +524,18 @@ func LeggiStato(cartellaRegistro, nome, goos string, c Cartelle) Stato {
 			}
 		case tipo == TipoDeb:
 			// c'è finché il pacchetto risulta installato per dpkg
-			if r.Chiave != "" && debInstallato(r.Chiave) {
+			if reNomeDeb.MatchString(r.Chiave) && debInstallato(r.Chiave) {
 				s = Stato{Presente: true, Nostro: true, Tag: r.Tag, Tipo: tipo, Asset: r.Asset, Fissata: r.Fissata}
 			}
 		case tipo == TipoPkg:
 			// c'è finché il sistema ha le ricevute del pacchetto
-			if r.Chiave != "" && pkgInstallato(r.Chiave) {
+			if chiavePkgValida(r.Chiave) && pkgInstallato(r.Chiave) {
 				s = Stato{Presente: true, Nostro: true, Tag: r.Tag, Tipo: tipo, Asset: r.Asset, Fissata: r.Fissata}
 				if r.Percorso != "" && esiste(r.Percorso) {
 					s.Percorso = r.Percorso
 				}
 			}
-		case r.Percorso != "" && esiste(r.Percorso):
+		case percorsoRegistroValido(r, nome, goos, c) && esiste(r.Percorso):
 			s = Stato{Presente: true, Nostro: true, Tag: r.Tag, Ambito: r.Ambito, Percorso: r.Percorso, Tipo: tipo, Asset: r.Asset, Fissata: r.Fissata}
 		}
 	}
@@ -1098,6 +1137,10 @@ func PulisciDopoAggiornamento() {
 // destinazione, niente collegamenti.
 func EstraiZip(percorso, dest string) error { return estraiZip(percorso, dest, true) }
 
+// tettoZip è lo spazio massimo che uno zip può occupare una volta aperto: oltre, è una bomba di decompressione (M7).
+// Variabile solo perché le prove lo abbassano.
+var tettoZip uint64 = 8 << 30
+
 func estraiZip(percorso, dest string, togliCima bool) error {
 	z, err := zip.OpenReader(percorso)
 	if err != nil {
@@ -1106,6 +1149,12 @@ func estraiZip(percorso, dest string, togliCima bool) error {
 	defer z.Close()
 	if len(z.File) == 0 {
 		return errors.New("zip vuoto")
+	}
+	var totale uint64
+	for _, f := range z.File {
+		if totale += f.UncompressedSize64; totale > tettoZip || f.UncompressedSize64 > tettoZip {
+			return fmt.Errorf("lo zip, una volta aperto, occuperebbe più di %d GB: non lo apro", tettoZip>>30)
+		}
 	}
 	// c'è un'unica cartella in cima?
 	cima, unica := "", togliCima
@@ -1163,10 +1212,14 @@ func estraiZip(percorso, dest string, togliCima bool) error {
 				in.Close()
 				return err
 			}
-			_, err = io.Copy(out, in)
+			// si copia solo quanto lo zip dichiara: se il file è più grande della sua dimensione scritta, lo zip mente
+			scritti, err := io.Copy(out, io.LimitReader(in, int64(f.UncompressedSize64)+1))
 			in.Close()
 			if cerr := out.Close(); err == nil {
 				err = cerr
+			}
+			if err == nil && uint64(scritti) > f.UncompressedSize64 {
+				err = errors.New("il file è più grande di quanto lo zip dichiara")
 			}
 			if err != nil {
 				return fmt.Errorf("zip danneggiato (%s): %w", f.Name, err)
@@ -1192,4 +1245,17 @@ func estraiApp(percorso, dest string) error {
 		return fmt.Errorf("zip non estraibile: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// chiavePkgValida: la chiave di un .pkg è l'elenco, separato da virgole, degli identificatori delle sue ricevute.
+func chiavePkgValida(chiave string) bool {
+	if chiave == "" {
+		return false
+	}
+	for _, id := range strings.Split(chiave, ",") {
+		if !reIdPkg.MatchString(id) {
+			return false
+		}
+	}
+	return true
 }

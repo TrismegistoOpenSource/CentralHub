@@ -106,19 +106,20 @@ func perAsset(c *github.Client, nome string, a github.Asset) sorgente {
 
 // Scarica porta la release in cartella/<tag>. Se c'è già non fa niente.
 func Scarica(ctx context.Context, c *github.Client, repo string, r *github.Release, cartella string, av Avanzamento) (Risultato, error) {
-	dest := filepath.Join(cartella, NomeCartella(r.Tag))
-	if Presente(cartella, r.Tag) {
-		return Risultato{Cartella: dest, GiaPresente: true}, nil
-	}
+	return ScaricaScelti(ctx, c, repo, r, cartella, av, nil)
+}
+
+// elencoSorgenti dice quali file si archiviano di una release: gli asset e gli archivi dei sorgenti, che GitHub non conta fra gli asset.
+func elencoSorgenti(c *github.Client, repo string, r *github.Release) ([]sorgente, error) {
 	var elenco []sorgente
 	visti := map[string]bool{}
 	for _, a := range r.Assets {
 		n, err := nomeFile(a.Nome)
 		if err != nil {
-			return Risultato{}, err
+			return nil, err
 		}
 		if visti[strings.ToLower(n)] {
-			return Risultato{}, fmt.Errorf("la release ha due asset con lo stesso nome: %s", n)
+			return nil, fmt.Errorf("la release ha due asset con lo stesso nome: %s", n)
 		}
 		visti[strings.ToLower(n)] = true
 		elenco = append(elenco, perAsset(c, n, a))
@@ -134,6 +135,23 @@ func Scarica(ctx context.Context, c *github.Client, repo string, r *github.Relea
 		if s.indirizzo != "" && !visti[strings.ToLower(s.nome)] {
 			elenco = append(elenco, s)
 		}
+	}
+	return elenco, nil
+}
+
+// ScaricaScelti è Scarica con la scelta dei pacchetti: scelte sono le forme (FormaPacchetto) da archiviare; vuote = tutti.
+func ScaricaScelti(ctx context.Context, c *github.Client, repo string, r *github.Release, cartella string, av Avanzamento, scelte []string) (Risultato, error) {
+	dest := filepath.Join(cartella, NomeCartella(r.Tag))
+	if Presente(cartella, r.Tag) {
+		return Risultato{Cartella: dest, GiaPresente: true}, nil
+	}
+	tutti, err := elencoSorgenti(c, repo, r)
+	if err != nil {
+		return Risultato{}, err
+	}
+	elenco := filtra(tutti, r.Tag, scelte)
+	if len(tutti) > 0 && len(elenco) == 0 {
+		return Risultato{}, errors.New("nessuno dei pacchetti scelti per l'archivio è in questa release: cambia la scelta dei pacchetti")
 	}
 	if len(elenco) == 0 {
 		return Risultato{}, errors.New("la release non contiene nessun file da scaricare")
@@ -199,6 +217,8 @@ func Scarica(ctx context.Context, c *github.Client, repo string, r *github.Relea
 		// non è un motivo per fallire: il file serve solo a controllare di nuovo
 		_ = os.WriteFile(filepath.Join(tmp, nomeSommeArchivio), []byte(righe.String()), 0o644)
 	}
+	// la marca dice alla potatura che questa cartella è una release archiviata da CentralHub
+	_ = os.WriteFile(filepath.Join(tmp, nomeMarcaArchivio), nil, 0o644)
 	if err := os.Rename(tmp, dest); err != nil {
 		return Risultato{}, err
 	}
@@ -264,6 +284,20 @@ var (
 
 const maxSenzaProgressi = 8
 
+// inattivita: se per tanto tempo non arriva nessun byte, la richiesta si annulla e si riprova (M5). Variabile solo per le prove.
+var inattivita = 60 * time.Second
+
+// tettoSenzaDimensione: di un file di cui non si sa la lunghezza (archivi dei sorgenti) non si scrive oltre questo tetto (M5).
+// Variabile solo per le prove.
+var tettoSenzaDimensione int64 = 4 << 30
+
+// troppiByte: il server manda più byte di quanti ne ha dichiarati. Non si riprova: peggiorerebbe.
+type troppiByte struct{ limite int64 }
+
+func (e *troppiByte) Error() string {
+	return fmt.Sprintf("il server ha mandato più byte del previsto (oltre %d): scarico interrotto", e.limite)
+}
+
 // unFile scarica un file in percorso. Un download interrotto o caduto
 // riprende dal punto in cui era (richiesta Range) e non si butta mai ciò che
 // è già arrivato; se alla fine la somma non torna lo si riscarica una volta
@@ -303,6 +337,10 @@ func apri(ctx context.Context, c *github.Client, repo string, s sorgente, da int
 // connessione che cade sì; un 404, un token rifiutato o il limite di
 // richieste no.
 func transitorio(err error) bool {
+	var tb *troppiByte
+	if errors.As(err, &tb) {
+		return false
+	}
 	var ge *github.Errore
 	if errors.As(err, &ge) {
 		return ge.Tipo == "rete"
@@ -324,13 +362,23 @@ func riprendi(ctx context.Context, c *github.Client, repo string, s sorgente, pe
 			da = 0
 		}
 		if da < s.dimensione || s.dimensione <= 0 {
-			pezzo, err := apri(ctx, c, repo, s, da)
+			// se per troppo tempo non arriva niente la richiesta si annulla (ctxT), ma solo quella: ctx resta vivo
+			ctxT, annulla := context.WithCancel(ctx)
+			orologio := time.AfterFunc(inattivita, annulla)
+			pezzo, err := apri(ctxT, c, repo, s, da)
 			if err == nil {
-				err = copiaPezzo(ctx, pezzo, p, da, s, av)
+				err = copiaPezzo(ctxT, pezzo, p, da, s, av, func() { orologio.Reset(inattivita) })
 			}
+			orologio.Stop()
+			annulla()
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err() // il parziale resta: si riprende da lì
+				}
+				var tb *troppiByte
+				if errors.As(err, &tb) {
+					os.Remove(p)
+					return err
 				}
 				var ge *github.Errore
 				if errors.As(err, &ge) && ge.Tipo == "intervallo" {
@@ -341,7 +389,8 @@ func riprendi(ctx context.Context, c *github.Client, repo string, s sorgente, pe
 					return err
 				}
 				fi, _ := os.Stat(p)
-				if fi != nil && fi.Size() > da {
+				// un file senza lunghezza ricomincia sempre da zero: non c'è «progresso», si contano i tentativi falliti (M4)
+				if riprendeAMeta(s) && fi != nil && fi.Size() > da {
 					senzaProgressi, attesa = 0, attesaIniziale
 				} else if senzaProgressi++; senzaProgressi >= maxSenzaProgressi {
 					return fmt.Errorf("download interrotto, ciò che è arrivato è tenuto da parte per riprendere: %w", err)
@@ -382,7 +431,7 @@ func riprendi(ctx context.Context, c *github.Client, repo string, s sorgente, pe
 
 // copiaPezzo accoda il corpo di pezzo al file parziale, che contiene già da
 // byte; se il server ha mandato il file intero ricomincia da zero.
-func copiaPezzo(ctx context.Context, pezzo *github.Pezzo, p string, da int64, s sorgente, av Avanzamento) error {
+func copiaPezzo(ctx context.Context, pezzo *github.Pezzo, p string, da int64, s sorgente, av Avanzamento, batti func()) error {
 	defer pezzo.Corpo.Close()
 	flag := os.O_WRONLY | os.O_CREATE
 	if pezzo.Inizio == 0 {
@@ -399,11 +448,23 @@ func copiaPezzo(ctx context.Context, pezzo *github.Pezzo, p string, da int64, s 
 	if totale <= 0 && pezzo.Totale > 0 {
 		totale = pezzo.Totale
 	}
-	_, err = io.Copy(f, &lettore{r: pezzo.Corpo, ctx: ctx, nome: s.nome, fatti: da, ultimo: da, totale: totale, av: av})
+	// tetto ai byte che si accettano: la lunghezza dichiarata (più uno, per accorgersi dell'eccesso) o il tetto dei file senza lunghezza
+	limite := tettoSenzaDimensione
+	if s.dimensione > 0 {
+		limite = s.dimensione - da
+	}
+	scritti, err := io.Copy(f, io.LimitReader(&lettore{r: pezzo.Corpo, ctx: ctx, nome: s.nome, fatti: da, ultimo: da, totale: totale, av: av, batti: batti}, limite+1))
+	if err == nil && scritti > limite {
+		err = &troppiByte{limite}
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
+		var tb *troppiByte
+		if errors.As(err, &tb) {
+			return err
+		}
 		return fmt.Errorf("download interrotto: %w", err)
 	}
 	return nil
@@ -432,6 +493,8 @@ type lettore struct {
 	totale int64
 	ultimo int64
 	av     Avanzamento
+	// batti avvisa che è arrivato qualcosa (rimette a zero l'orologio dell'inattività); può essere nil
+	batti func()
 }
 
 func (l *lettore) Read(p []byte) (int, error) {
@@ -439,6 +502,9 @@ func (l *lettore) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	n, err := l.r.Read(p)
+	if n > 0 && l.batti != nil {
+		l.batti()
+	}
 	l.fatti += int64(n)
 	// un avviso ogni 256 kB e alla fine, non a ogni blocco
 	if l.av != nil && (l.fatti-l.ultimo >= 256<<10 || err == io.EOF) {

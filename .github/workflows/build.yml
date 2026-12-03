@@ -27,7 +27,7 @@ permissions:
   contents: write # serve al job release per pubblicare gli asset
 
 env:
-  WAILS_VERSION: v2.13.0
+  WAILS_VERSION: v2.17.1
 
 jobs:
   build:

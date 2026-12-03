@@ -34,9 +34,11 @@ type finto struct {
 	api, storage *httptest.Server
 	contenuti    map[string][]byte // nome asset -> contenuto
 	digest       map[string]string
-	tronca       string // asset servito a metà
-	troncaUna    string // asset servito a metà solo la prima volta
-	senzaRange   bool   // il server ignora Range e manda sempre il file intero
+	tronca       string           // asset servito a metà
+	troncaUna    string           // asset servito a metà solo la prima volta
+	blocca       string           // asset servito a metà, poi il server tace senza chiudere
+	dichiarata   map[string]int64 // dimensione dichiarata dall'API, diversa da quella vera
+	senzaRange   bool             // il server ignora Range e manda sempre il file intero
 	ranges       []string
 	token        string // se non vuoto, l'API lo pretende
 	tokenFuori   atomic.Bool
@@ -80,6 +82,15 @@ func nuovoFinto(t *testing.T) *finto {
 			f.ranges = append(f.ranges, rg)
 		}
 		f.mu.Unlock()
+		if nome != "" && nome == f.blocca {
+			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
+			w.Write(b[:len(b)/2])
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			<-r.Context().Done() // tace finché il client non rinuncia
+			return
+		}
 		if nome == f.tronca || (nome == f.troncaUna && prima) {
 			w.Header().Set("Content-Length", fmt.Sprint(len(b)))
 			w.Write(b[:len(b)/2])
@@ -132,7 +143,11 @@ func nuovoFinto(t *testing.T) *finto {
 				if strings.HasPrefix(nome, "sorgente") {
 					continue
 				}
-				rel.Assets = append(rel.Assets, github.Asset{Nome: nome, Dimensione: int64(len(b)),
+				dim := int64(len(b))
+				if d := f.dichiarata[nome]; d > 0 {
+					dim = d
+				}
+				rel.Assets = append(rel.Assets, github.Asset{Nome: nome, Dimensione: dim,
 					URL: f.api.URL + "/repos/" + repo + "/releases/assets/" + nome, Digest: f.digest[nome],
 					Pubblico: f.storage.URL + "/" + repo + "/releases/download/v1.2.0/" + nome})
 			}
@@ -207,8 +222,8 @@ func TestScaricaTuttiGliAssetSeparati(t *testing.T) {
 		t.Errorf("risultato: %+v", ris)
 	}
 	got := strings.Join(elenco(t, ris.Cartella), " ")
-	// più il file nascosto con le somme con cui i pacchetti sono stati verificati
-	atteso := ".centralhub-sha256.txt App-Linux-x86_64.AppImage App-Windows.zip App-v1.2.0-sorgente.tar.gz App-v1.2.0-sorgente.zip"
+	// più i file nascosti: la marca dell archivio e le somme con cui i pacchetti sono stati verificati
+	atteso := ".centralhub-archivio .centralhub-sha256.txt App-Linux-x86_64.AppImage App-Windows.zip App-v1.2.0-sorgente.tar.gz App-v1.2.0-sorgente.zip"
 	if got != atteso {
 		t.Errorf("file scaricati:\n %s\natteso:\n %s", got, atteso)
 	}
@@ -275,7 +290,7 @@ func TestDownloadInterrottoRiparteDaDoveEra(t *testing.T) {
 	if f.serviti["a-buono.zip"] != 1 {
 		t.Errorf("il file già scaricato è stato chiesto %d volte", f.serviti["a-buono.zip"])
 	}
-	if len(ris.File) != 4 || len(elenco(t, ris.Cartella)) != 5 || TenutiDaParte(master, r.Tag) != 0 {
+	if len(ris.File) != 4 || len(elenco(t, ris.Cartella)) != 6 || TenutiDaParte(master, r.Tag) != 0 {
 		t.Errorf("release completa: %v", ris.File)
 	}
 	if n := strings.Join(elenco(t, master), " "); n != "v1.2.0" {
@@ -642,5 +657,80 @@ func TestCompletaFirma(t *testing.T) {
 		if strings.HasPrefix(v.Name(), ".completa-") {
 			t.Errorf("file provvisorio rimasto: %s", v.Name())
 		}
+	}
+}
+
+// scaricaUno prende dalla finta release un solo asset.
+func scaricaUno(t *testing.T, f *finto, ctx context.Context, nome string) (string, error) {
+	t.Helper()
+	c := f.client("")
+	r, err := c.Ultima(ctx, "a/App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range r.Assets {
+		if a.Nome == nome {
+			return Asset(ctx, c, "a/App", a, t.TempDir(), nil)
+		}
+	}
+	t.Fatalf("%s non c'è", nome)
+	return "", nil
+}
+
+// M5 (revisione 10/11/2026): un server che manda più byte del dichiarato non riempie il disco e non si riprova.
+func TestServerChePassaLaDimensioneDichiarata(t *testing.T) {
+	f := nuovoFinto(t)
+	f.aggiungi("Grande.zip", strings.Repeat("x", 5000))
+	f.dichiarata = map[string]int64{"Grande.zip": 1000}
+	_, err := scaricaUno(t, f, context.Background(), "Grande.zip")
+	if err == nil || !strings.Contains(err.Error(), "più byte del previsto") {
+		t.Fatalf("doveva rifiutare i byte in più: %v", err)
+	}
+	f.mu.Lock()
+	n := f.serviti["Grande.zip"]
+	f.mu.Unlock()
+	if n != 1 {
+		t.Errorf("non si riprova: file chiesto %d volte", n)
+	}
+}
+
+// M5: un server che tace a metà senza chiudere non blocca il lavoro per sempre.
+func TestServerCheTaceNonBloccaPerSempre(t *testing.T) {
+	prima := inattivita
+	inattivita = 150 * time.Millisecond
+	t.Cleanup(func() { inattivita = prima })
+	f := nuovoFinto(t)
+	f.aggiungi("Grande.zip", strings.Repeat("x", 100_000))
+	f.blocca = "Grande.zip"
+	ctx, annulla := context.WithTimeout(context.Background(), 20*time.Second)
+	defer annulla()
+	_, err := scaricaUno(t, f, ctx, "Grande.zip")
+	if err == nil {
+		t.Fatal("un server che tace non può dare un file intero")
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("il lavoro è rimasto appeso fino al limite della prova: %v", err)
+	}
+}
+
+// M4: un file senza lunghezza (archivio dei sorgenti) che cade sempre non si riprova all'infinito.
+func TestSorgentiCheCadonoSempreNonSiRiprovanoAllInfinito(t *testing.T) {
+	f := nuovoFinto(t)
+	f.aggiungi("App-Linux.AppImage", "appimage")
+	f.contenuti["sorgente.zip"] = []byte(strings.Repeat("s", 100_000))
+	f.tronca = "sorgente.zip"
+	c := f.client("")
+	r, _ := c.Ultima(context.Background(), "a/App")
+	ctx, annulla := context.WithTimeout(context.Background(), 20*time.Second)
+	defer annulla()
+	_, _ = Scarica(ctx, c, "a/App", r, filepath.Join(t.TempDir(), "master"), nil)
+	if ctx.Err() != nil {
+		t.Fatal("i tentativi per un file senza lunghezza non finiscono mai")
+	}
+	f.mu.Lock()
+	n := f.serviti["sorgente.zip"]
+	f.mu.Unlock()
+	if n > 3*maxSenzaProgressi {
+		t.Errorf("troppi tentativi: %d", n)
 	}
 }

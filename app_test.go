@@ -21,11 +21,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"centralhub/internal/config"
 	"centralhub/internal/firma"
 	"centralhub/internal/github"
 	"centralhub/internal/installa"
+	"centralhub/internal/scarica"
 )
 
 // ambiente prepara un'app di prova: configurazione in una cartella
@@ -932,6 +934,8 @@ func (e *ambiente) nuovaSessione() {
 	e.app = NuovaApp()
 	e.app.nuovoCli = e.cliente
 	e.app.carica()
+	// le stesse cartelle di installazione di prima: il registro è creduto solo se il percorso sta lì dentro
+	e.app.cartelle = installa.Cartelle{Utente: filepath.Join(e.base, "utente"), Sistema: filepath.Join(e.base, "sistema")}
 }
 
 func TestControlloAllAperturaPerChiCostaSoloOgniOra(t *testing.T) {
@@ -1150,6 +1154,143 @@ func TestInstallaDallArchivioControllaLaSomma(t *testing.T) {
 		if v = e.installa(v.ID, Opzioni{Da: "archivio", Tag: tag}); v.EsitoUpdate.OK {
 			t.Errorf("%q non è nell'archivio", tag)
 		}
+	}
+}
+
+// M1 (revisione 10/11/2026): dall'archivio, come dal sito, senza nessuna somma di controllo non si installa.
+func TestInstallaDallArchivioSenzaSommaRifiuta(t *testing.T) {
+	e := nuovoAmbiente(t)
+	master := filepath.Join(e.base, "master")
+	v := e.aggiungi(config.Locale{Aggiorna: true, Ambito: config.AmbitoUtente, CartellaArchivio: master})
+	e.archivia(v.ID)
+	// l'archivio non ha più le somme annotate e la release non è più quella nota a GitHub
+	dir := filepath.Join(master, "v1.0.0")
+	voci, _ := os.ReadDir(dir)
+	for _, f := range voci {
+		if n := strings.ToLower(f.Name()); n == ".centralhub-sha256.txt" || n == "sha256sums.txt" || n == "sha256sums" {
+			os.Remove(filepath.Join(dir, f.Name()))
+		}
+	}
+	e.app.mu.Lock()
+	delete(e.app.ultime, v.ID)
+	e.app.mu.Unlock()
+	v = e.installa(v.ID, Opzioni{Da: "archivio", Tag: "v1.0.0"})
+	if v.EsitoUpdate.OK || v.Installato.Presente || !strings.Contains(v.EsitoUpdate.Messaggio, "somma") {
+		t.Errorf("senza nessuna somma dall'archivio non si installa: %+v", v.EsitoUpdate)
+	}
+}
+
+// M2 (revisione 10/11/2026): il nome di un programma installato non si cambia, altrimenti sparirebbe e resterebbe orfano.
+func TestNomeDiUnProgrammaInstallatoNonSiCambia(t *testing.T) {
+	e := nuovoAmbiente(t)
+	v := e.aggiungi(config.Locale{Aggiorna: true, Ambito: config.AmbitoUtente})
+	// prima dell'installazione il nome si può cambiare
+	if _, err := e.app.SalvaRepo(config.Repo{ID: v.ID, Nome: "ProvaDue", Repo: "a/Prova", Locale: config.Locale{Aggiorna: true, Ambito: config.AmbitoUtente}}); err != nil {
+		t.Fatalf("senza installazione il nome si cambia: %v", err)
+	}
+	e.app.aggiorna(context.Background(), e.voce(v.ID), Opzioni{})
+	if v = e.vista(v.ID); !v.Installato.Presente {
+		t.Fatalf("prova mal preparata, non è installato: %+v", v.EsitoUpdate)
+	}
+	if _, err := e.app.SalvaRepo(config.Repo{ID: v.ID, Nome: "Altro", Repo: "a/Prova", Locale: config.Locale{Aggiorna: true, Ambito: config.AmbitoUtente}}); err == nil || !strings.Contains(err.Error(), "installato") {
+		t.Errorf("il nome di un programma installato non si cambia: %v", err)
+	}
+	if e.vista(v.ID).Nome != "ProvaDue" {
+		t.Error("il nome è cambiato lo stesso")
+	}
+	// gli altri campi si possono cambiare
+	if _, err := e.app.SalvaRepo(config.Repo{ID: v.ID, Nome: "ProvaDue", Repo: "a/Prova", Locale: config.Locale{Tag: "Nuovo", Aggiorna: true, Ambito: config.AmbitoUtente}}); err != nil {
+		t.Errorf("stesso nome, altri campi: %v", err)
+	}
+}
+
+// M6 (revisione 10/11/2026): mentre si legge il disco (una cartella d'archivio su un NAS spento) il lucchetto dell'app deve essere libero.
+func TestVistaNonTieneIlLucchettoMentreLeggeIlDisco(t *testing.T) {
+	e := nuovoAmbiente(t)
+	e.aggiungi(config.Locale{Aggiorna: true, Ambito: config.AmbitoUtente, CartellaArchivio: filepath.Join(e.base, "master")})
+	chiamate, libero := 0, true
+	inLetturaDisco = func() {
+		chiamate++
+		if !e.app.mu.TryLock() {
+			libero = false
+			return
+		}
+		e.app.mu.Unlock()
+	}
+	t.Cleanup(func() { inLetturaDisco = nil })
+	e.app.Stato()
+	if chiamate == 0 {
+		t.Fatal("la prova non ha visto nessuna lettura del disco")
+	}
+	if !libero {
+		t.Error("il lucchetto era preso mentre si leggeva il disco")
+	}
+}
+
+// Fase 2 (0.3.0): si archiviano solo i pacchetti scelti, e le versioni oltre il numero scelto vanno nel Cestino.
+func TestArchivioSoloPacchettiSceltiEPotatura(t *testing.T) {
+	e := nuovoAmbiente(t)
+	master := filepath.Join(e.base, "master")
+	v := e.aggiungi(config.Locale{CartellaArchivio: master})
+	// l'elenco dei pacchetti: il pacchetto, e i due archivi dei sorgenti
+	el, err := e.app.PacchettiDaArchiviare(v.ID)
+	if err != nil || el.Release != "v1.0.0" || len(el.Pacchetti) < 1 || len(el.Scelti) != 0 {
+		t.Fatalf("elenco pacchetti: %+v %v", el, err)
+	}
+	var forma string
+	for _, p := range el.Pacchetti {
+		if p.Nome == e.nomeFile {
+			forma = p.Forma
+		}
+	}
+	if forma == "" {
+		t.Fatalf("il pacchetto %s non è nell'elenco: %+v", e.nomeFile, el.Pacchetti)
+	}
+	// scelto solo quel pacchetto, e tenere due versioni
+	nuova, err := e.app.ImpostaLocale(v.ID, config.Locale{CartellaArchivio: master, PacchettiArchivio: []string{forma}, TieniVersioni: 2})
+	if err != nil || nuova.TieniVersioni != 2 || len(nuova.PacchettiArchivio) != 1 {
+		t.Fatalf("impostazioni: %+v %v", nuova, err)
+	}
+	for _, tag := range []string{"v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"} {
+		e.tag = tag
+		e.app.mu.Lock()
+		delete(e.app.ultime, v.ID)
+		delete(e.app.visteIl, v.ID)
+		e.app.mu.Unlock()
+		if r := e.archivia(v.ID); r.EsitoArchivio == nil || !r.EsitoArchivio.OK {
+			t.Fatalf("archiviazione di %s: %+v", tag, r.EsitoArchivio)
+		}
+	}
+	// solo il pacchetto scelto, niente sorgenti
+	for _, f := range scarica.FileDellaRelease(master, "v1.3.0") {
+		if f.Nome != e.nomeFile {
+			t.Errorf("file archiviato che non era stato scelto: %s", f.Nome)
+		}
+	}
+	// restano le due più recenti; le altre due nel Cestino (e solo quelle)
+	if got := strings.Join(scarica.Scaricate(master), " "); got != "v1.3.0 v1.2.0" {
+		t.Errorf("in archivio: %q", got)
+	}
+	var cest []string
+	for _, c := range e.cestinati {
+		cest = append(cest, filepath.Base(c))
+	}
+	if len(cest) != 2 || !strings.Contains(strings.Join(cest, " "), "v1.0.0") || !strings.Contains(strings.Join(cest, " "), "v1.1.0") {
+		t.Errorf("nel Cestino: %v", cest)
+	}
+	// l'anteprima dice cosa si toglierebbe, senza toccare
+	da, err := e.app.AnteprimaPotatura(v.ID, 1)
+	if err != nil || len(da) != 1 || da[0] != "v1.2.0" {
+		t.Errorf("anteprima: %v %v", da, err)
+	}
+	if _, err := e.app.AnteprimaPotatura(v.ID, 0); err == nil {
+		t.Error("0 non è un numero di versioni da tenere per l'anteprima")
+	}
+	if _, err := e.app.ImpostaLocale(v.ID, config.Locale{CartellaArchivio: master, TieniVersioni: -3}); err == nil {
+		t.Error("numero negativo rifiutato")
+	}
+	if len(scarica.Scaricate(master)) != 2 {
+		t.Error("l'anteprima ha toccato l'archivio")
 	}
 }
 
@@ -1397,4 +1538,18 @@ func attendiIntegrita(t *testing.T, e *ambiente, id, atteso string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("integrità attesa %q, vista %q", atteso, e.vista(id).Integrita)
+}
+
+// R7 (revisione 10/11/2026): le note non si tagliano a metà di un carattere.
+func TestTagliaNoteNonSpezzaIlCarattere(t *testing.T) {
+	testo := "aaà" + strings.Repeat("è", 10) // «à» e «è» sono di due byte
+	for max := 0; max <= len(testo)+2; max++ {
+		got := tagliaNote(testo, max)
+		if !utf8.ValidString(got) || len(got) > max {
+			t.Errorf("max %d: %q non valido o troppo lungo", max, got)
+		}
+	}
+	if tagliaNote("corto", 100) != "corto" {
+		t.Error("un testo corto non si tocca")
+	}
 }
