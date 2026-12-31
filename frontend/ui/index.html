@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CentralHub</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="titlebar" style="--wails-draggable:drag">
+    <div class="brand">
+      <svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="5" y="5" width="118" height="118" rx="28" fill="#75C8FF"/><path fill="#072242" d="M36.83 99.50L36.83 99.50Q31.90 99.50 28.01 97.26Q24.11 95.02 21.86 90.76Q19.60 86.50 19.60 80.47L19.60 80.47Q19.60 74.42 21.87 70.15Q24.13 65.88 28.04 63.64Q31.95 61.40 36.83 61.40L36.83 61.40Q40.00 61.40 42.72 62.28Q45.45 63.17 47.57 64.86Q49.68 66.55 51.03 69.01Q52.37 71.46 52.80 74.60L52.80 74.60L45.10 74.60Q44.85 73.05 44.14 71.87Q43.43 70.69 42.38 69.85Q41.32 69.02 39.95 68.58Q38.58 68.15 36.98 68.15L36.98 68.15Q34.10 68.15 31.92 69.59Q29.74 71.03 28.53 73.79Q27.32 76.54 27.32 80.47L27.32 80.47Q27.32 84.48 28.54 87.22Q29.76 89.96 31.93 91.35Q34.10 92.75 36.96 92.75L36.96 92.75Q38.55 92.75 39.91 92.31Q41.27 91.88 42.35 91.04Q43.43 90.21 44.14 89.01Q44.85 87.82 45.13 86.30L45.13 86.30L52.82 86.30Q52.52 88.89 51.29 91.26Q50.06 93.62 48.02 95.49Q45.97 97.36 43.16 98.43Q40.35 99.50 36.83 99.50ZM65.65 82.89L65.65 82.89L65.65 99L58.18 99L58.18 61.90L65.50 61.90L65.50 78.11L64.90 78.11Q66.00 74.62 68.22 72.72Q70.45 70.81 73.99 70.81L73.99 70.81Q76.88 70.81 79.03 72.07Q81.19 73.33 82.38 75.68Q83.58 78.03 83.58 81.29L83.58 81.29L83.58 99L76.08 99L76.08 82.59Q76.08 80.00 74.75 78.53Q73.42 77.06 71.05 77.06L71.05 77.06Q69.48 77.06 68.25 77.75Q67.02 78.43 66.33 79.73Q65.65 81.02 65.65 82.89Z"/><g transform="translate(69 12) scale(.35)" stroke="#072242" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="28" y="28" width="30" height="30" rx="8"/><rect x="70" y="28" width="30" height="30" rx="8"/><rect x="28" y="70" width="30" height="30" rx="8"/><rect x="70" y="70" width="30" height="30" rx="8"/></g></svg>
+      <span class="brand-name">CentralHub</span>
+      <button class="brand-version" id="versione" type="button" title="Informazioni e licenze"></button>
+    </div>
+    <div class="titlebar-actions" style="--wails-draggable:no-drag">
+      <div class="segmenti lingue" id="lingue" title="Lingua">
+        <button type="button" data-lingua="it">IT</button>
+        <button type="button" data-lingua="en">EN</button>
+        <button type="button" data-lingua="es">ES</button>
+      </div>
+      <button class="btn ghost" id="btn-importa" title="Aggiunge alla lista i repository di un file JSON (con le loro chiavi, se il file le contiene)">
+        <svg viewBox="0 0 24 24"><path d="M12 3v10m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        Importa
+      </button>
+      <button class="btn ghost" id="btn-esporta" title="Esporta repository, tag e impostazioni in un file JSON, con o senza le chiavi di accesso">
+        <svg viewBox="0 0 24 24"><path d="M12 13V3m0 0L8 7m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        Esporta
+      </button>
+
+    </div>
+  </header>
+
+  <div class="workspace">
+    <nav class="suite-nav">
+      <div class="segmenti" id="modo">
+            <button data-modo="update" title="Installa e aggiorna i programmi su questo computer">
+              <svg viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5M5.5 9a7 7 0 0111.6-2.6L20 10M4 14l2.9 3.6A7 7 0 0018.5 15"/></svg>
+              Aggiornamenti
+            </button>
+            <button data-modo="archivio" title="Scarica tutti i pacchetti di ogni release in una cartella">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4"/></svg>
+              Archiviazione
+            </button>
+          </div>
+      <button class="btn ghost" id="btn-log" title="Mostra o nascondi il registro">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h10M4 19h16"/></svg>
+        Registro
+      </button>
+      <button class="btn" id="btn-aggiungi">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            Aggiungi repository
+          </button>
+      <div class="tag-chips" id="tag-chips"></div>
+    </nav>
+    <main class="content">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <h1 id="suite-title"></h1>
+          <button class="btn ghost" id="btn-controlla" title="Chiede di nuovo a GitHub l'ultima release di ogni repository">Controlla</button>
+
+          <button class="btn primary" id="btn-tutti">
+            <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg>
+            <span id="btn-tutti-testo">Aggiorna tutti</span>
+          </button>
+        </div>
+        <div class="toolbar-right">
+          <input type="text" id="cerca" class="cerca" placeholder="Cerca…" spellcheck="false" autocomplete="off" title="Filtra per nome, repository o tag" />
+          <button class="chip" id="filtro-agg" title="Mostra solo i repository con una release più nuova di quella installata o archiviata">Da aggiornare</button>
+        </div>
+      </div>
+
+      <p class="nota modo-nota" id="modo-nota"></p>
+      <div class="banner" id="banner" hidden></div>
+
+      <section class="profiles" id="lista"></section>
+
+      <div class="empty" id="vuoto" hidden>
+        <svg viewBox="0 0 24 24"><path d="M5 5h14v4H5zM5 10h14v4H5zM5 15h14v4H5z"/></svg>
+        <p>Nessun repository.</p>
+        <p class="hint" id="vuoto-hint"></p>
+      </div>
+    </main>
+
+    <aside class="log-panel" id="log-panel" hidden>
+      <div class="log-header">
+        <span>Registro</span>
+        <div>
+          <button class="btn ghost small" id="btn-log-pulisci">Pulisci</button>
+          <button class="btn ghost small" id="btn-log-chiudi">Chiudi</button>
+        </div>
+      </div>
+      <pre class="log-body" id="log-body"></pre>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span id="stato-testo">Pronto</span>
+    <span id="integrita" class="integrita" hidden></span>
+    <span id="file-config" class="config-path" title=""></span>
+  </footer>
+
+  <!-- repository: nuovo o modifica -->
+  <div class="modal-overlay" id="dlg-repo" hidden>
+    <div class="modal">
+      <h2 id="repo-titolo">Nuovo repository</h2>
+      <label class="field" id="repo-campo-repo">
+        <span>Repository di GitHub <em>(proprietario/nome, o l'indirizzo copiato dal browser)</em></span>
+        <input type="text" id="repo-repo" placeholder="storytold/photocraft" spellcheck="false" autocomplete="off" />
+      </label>
+      <label class="field" id="repo-campo-nome">
+        <span>Nome <em>(vuoto = nome del repository)</em></span>
+        <input type="text" id="repo-nome" spellcheck="false" autocomplete="off" />
+      </label>
+      <label class="switch-row">
+        <span>Repository privato <em>(serve una chiave di accesso)</em></span>
+        <input type="checkbox" id="repo-privato" /><i></i>
+      </label>
+      <label class="switch-row">
+        <span>Rifiuta le release non firmate <em>(la firma si controlla sempre; qui si pretende anche che ci sia. Si accende da sola appena CentralHub vede una release firmata di questo repository)</em></span>
+        <input type="checkbox" id="repo-firma" /><i></i>
+      </label>
+      <div class="field" id="repo-campo-chiave" hidden>
+        <span class="field-label">Chiave di accesso <em>(token GitHub in sola lettura, meglio uno solo per questo repository)</em></span>
+        <input type="password" id="repo-chiave" spellcheck="false" autocomplete="off" />
+        <span class="nota" id="repo-chiave-nota"></span>
+      </div>
+      <label class="field">
+        <span>Tag <em>(per raggruppare i repository nella lista)</em></span>
+        <input type="text" id="repo-tag" list="repo-tag-noti" spellcheck="false" autocomplete="off" />
+        <datalist id="repo-tag-noti"></datalist>
+      </label>
+      <div class="field">
+        <span class="field-label">Archiviazione: cartella <em>(una sottocartella per ogni release; vuota = non si archivia)</em></span>
+        <div class="riga-cartella">
+          <input type="text" id="repo-cartella" spellcheck="false" autocomplete="off" />
+          <button class="btn" id="repo-scegli">Scegli…</button>
+        </div>
+      </div>
+      <div class="field" id="repo-campo-pacchetti">
+        <span class="field-label">Pacchetti da archiviare <em>(vale anche per le release future)</em></span>
+        <div class="riga-cartella">
+          <input type="text" id="repo-pacchetti" readonly />
+          <button class="btn" id="repo-pacchetti-scegli" type="button">Scegli…</button>
+        </div>
+        <span class="nota" id="repo-pacchetti-nota" hidden></span>
+      </div>
+      <label class="field" id="repo-campo-tieni">
+        <span>Versioni da tenere in archivio <em>(vuoto = tienile tutte; le più vecchie vanno nel Cestino, mai cancellate)</em></span>
+        <input type="number" id="repo-tieni" min="1" max="1000" step="1" inputmode="numeric" autocomplete="off" />
+        <span class="nota" id="repo-tieni-nota"></span>
+      </label>
+      <label class="switch-row">
+        <span>Update: tieni aggiornato questo programma</span>
+        <input type="checkbox" id="repo-aggiorna" /><i></i>
+      </label>
+      <div class="field" id="repo-campo-ambito">
+        <span class="field-label">Dove installarlo su questo computer</span>
+        <div class="scelta" id="repo-ambito">
+          <button data-ambito="utente"><strong>Solo per me</strong><span id="amb-utente"></span></button>
+          <button data-ambito="sistema"><strong>Per tutto il computer</strong><span id="amb-sistema"></span></button>
+        </div>
+      </div>
+      <label class="field" id="repo-campo-asset">
+        <span>Pacchetto da installare <em>(facoltativo: CentralHub lo riconosce da solo dal nome)</em></span>
+        <input type="text" id="repo-asset" placeholder="per esempio *-Linux-x86_64.AppImage" spellcheck="false" autocomplete="off" />
+      </label>
+      <div class="banner error" id="repo-errore" hidden></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="repo-annulla">Annulla</button>
+        <button class="btn primary" id="repo-salva">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- quali pacchetti archiviare di un repository -->
+  <div class="modal-overlay" id="dlg-pacchetti" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="pac-titolo">Pacchetti da archiviare</h2>
+      <p class="nota">Spunta i file che vuoi nell'archivio. La scelta vale anche per le release future: il numero di versione nel nome non conta.</p>
+      <div class="pac-elenco" id="pac-elenco"></div>
+      <div class="banner error" id="pac-errore" hidden></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="pac-tutti" type="button">Tutti</button>
+        <button class="btn ghost" id="pac-annulla" type="button">Annulla</button>
+        <button class="btn primary" id="pac-ok" type="button">Fatto</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- esportazione: con o senza le chiavi -->
+  <div class="modal-overlay" id="dlg-esporta" hidden>
+    <div class="modal confirm-modal">
+      <h2>Esporta la configurazione</h2>
+      <div class="confirm-body" id="esp-corpo"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="esp-annulla">Annulla</button>
+        <button class="btn" id="esp-senza">Senza le chiavi</button>
+        <button class="btn primary" id="esp-con">Con le chiavi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- dove installare: si chiede alla prima installazione -->
+  <div class="modal-overlay" id="dlg-ambito" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="ambito-titolo"></h2>
+      <div class="confirm-body">Si sceglie una volta per programma; si può cambiare da «Modifica».</div>
+      <div class="scelta colonna" id="ambito-scelta">
+        <button data-ambito="utente"><strong>Solo per me</strong><span id="amb2-utente"></span></button>
+        <button data-ambito="sistema"><strong>Per tutto il computer</strong><span id="amb2-sistema"></span></button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="ambito-annulla">Annulla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- installazione: quale versione, quale pacchetto, dove -->
+  <div class="modal-overlay" id="dlg-installa" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="inst-titolo"></h2>
+      <p class="nota" id="inst-avviso" hidden></p>
+      <div class="field" id="inst-campo-da" hidden>
+        <span class="field-label">Da dove installare</span>
+        <div class="scelta" id="inst-da">
+          <button data-da="github"><strong>Da GitHub</strong><span>l'ultima release o quella che scegli</span></button>
+          <button data-da="archivio"><strong>Dall'archivio</strong><span>dalla cartella d'archivio, senza rete</span></button>
+        </div>
+      </div>
+      <label class="field">
+        <span>Versione <em id="inst-versioni-nota"></em></span>
+        <select id="inst-versione"></select>
+      </label>
+      <div class="field">
+        <span class="field-label">Pacchetto <em id="inst-pacchetti-nota"></em></span>
+        <div class="scelta colonna" id="inst-pacchetti"></div>
+      </div>
+      <div class="field" id="inst-campo-ambito">
+        <span class="field-label">Dove installarlo <em>(si può cambiare da «Modifica»)</em></span>
+        <div class="scelta colonna" id="inst-ambito">
+          <button data-ambito="utente"><strong>Solo per me</strong><span id="amb3-utente"></span></button>
+          <button data-ambito="sistema"><strong>Per tutto il computer</strong><span id="amb3-sistema"></span></button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="inst-annulla">Annulla</button>
+        <button class="btn primary" id="inst-ok">Installa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- novità della release -->
+  <div class="modal-overlay" id="dlg-novita" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="nov-titolo"></h2>
+      <pre class="novita-testo" id="nov-testo"></pre>
+      <div class="modal-actions">
+        <button class="btn primary" id="nov-chiudi">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- licenze: gruppi che si aprono e si chiudono, una riga per componente, testo intero a richiesta -->
+  <div class="modal-overlay" id="dlg-licenze" hidden>
+    <div class="modal licenze-modal">
+      <h2 id="lic-titolo">Licenze</h2>
+      <p class="nota" id="lic-nota"></p>
+      <div class="lic-elenco" id="lic-elenco"></div>
+      <div id="lic-lettura" hidden>
+        <button class="btn ghost" id="lic-indietro" type="button">← Indietro</button>
+        <h3 id="lic-voce"></h3>
+        <pre class="novita-testo" id="lic-testo"></pre>
+      </div>
+      <div class="modal-actions">
+        <button class="btn primary" id="lic-chiudi" type="button">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- conferma -->
+  <div class="modal-overlay" id="dlg-conferma" hidden>
+    <div class="modal confirm-modal">
+      <h2 id="conf-titolo"></h2>
+      <div class="confirm-body" id="conf-corpo"></div>
+      <div class="modal-actions">
+        <button class="btn ghost" id="conf-annulla">Annulla</button>
+        <button class="btn primary" id="conf-ok"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="lingua.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
